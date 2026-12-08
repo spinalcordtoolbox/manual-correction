@@ -242,7 +242,7 @@ def check_files_exist(dict_yml, path_img, path_label, suffix_dict):
     """
     missing_files = []
     missing_files_labels = []
-    missing_suffixes = set()
+    missing_suffixes = {}   # task -> suffix, e.g., {'FILES_LESION': '_lesion'}
     for task, files in dict_yml.items():
         if task.startswith('FILES') and files:
             # Check if task is in suffix_dict.keys(), if not, skip it
@@ -261,15 +261,22 @@ def check_files_exist(dict_yml, path_img, path_label, suffix_dict):
                     fname_label = add_suffix(os.path.join(path_label, subject, ses, contrast, filename), suffix_dict[task])
                     if not os.path.exists(fname_label):
                         missing_files_labels.append(fname_label)
-                        missing_suffixes.add(suffix_dict[task])
+                        missing_suffixes[task] = suffix_dict[task]
     if missing_files:
         logging.warning(f"The following files are missing: \n{missing_files}")
         logging.warning("\nPlease check that the files listed in the yaml file and the input path are correct.\n")
     if missing_files_labels:
         logging.warning("If you are creating label(s) from scratch, ignore the following message.")
         logging.warning(f"\nThe following label files are missing: \n{missing_files_labels}")
-        logging.warning(f"\nPlease check that the used suffix {sorted(missing_suffixes)} is correct. "
-                        "If not, you can provide custom suffix using '-suffix-files-' flags.\n")
+        # Tell the user which suffix was used for each task and which flag changes it,
+        # e.g., "FILES_LESION: used suffix '_lesion'; change it with '-suffix-files-lesion'"
+        suffix_hints = "\n".join(
+            f"  - {task}: used suffix '{suffix}'; change it with '-suffix-{task.lower().replace('_', '-')}' "
+            f"(e.g., '-suffix-{task.lower().replace('_', '-')} {suffix}-manual')"
+            for task, suffix in sorted(missing_suffixes.items()))
+        logging.warning(f"\nPlease check that the used suffix is correct for each task:\n{suffix_hints}\n"
+                        "Note that the suffix must include the leading underscore (e.g., '_lesion-manual', "
+                        "not 'lesion-manual').\n")
         logging.warning(f"Also check that the path specified by the '-path-label' flag points to the folder with "
                         f"the labels.\n")
 
