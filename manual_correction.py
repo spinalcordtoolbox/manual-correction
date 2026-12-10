@@ -227,6 +227,17 @@ def get_parser(short=False):
     )
     add_argument(
         optional,
+        '-load-other-label',
+        help="Load an additional label file as a reference overlay (not edited) when correcting FILES_SEG, "
+             "FILES_GMSEG, FILES_ROOTLETS, FILES_CANALSEG, FILES_LESION or FILES_COMPRESSION. Provide the label "
+             "suffix; the file is looked up in '-path-label' using the filename provided by '-config'. For "
+             "instance, to see the lesion segmentation while correcting the spinal cord segmentation, use "
+             "'-load-other-label _lesion'. Only valid for '-viewer fsleyes'.",
+        type=str,
+        default=None
+    )
+    add_argument(
+        optional,
         '-qc-only',
         help="Only output QC report based on the manually-corrected files already present in the 'derivatives' folder. "
              "Skip the copy of the source files, and the opening of the manual correction pop-up windows.",
@@ -485,7 +496,7 @@ def get_function_for_qc(task):
         raise ValueError("This task is not recognized: {}".format(task))
 
 
-def correct_segmentation(fname, fname_seg_out, fname_other_contrast, viewer, param_fsleyes):
+def correct_segmentation(fname, fname_seg_out, fname_other_contrast, viewer, param_fsleyes, fname_other_label=None):
     """
     Open viewer (ITK-SNAP, FSLeyes, or 3D Slicer) with fname and fname_seg_out.
     :param fname:
@@ -494,10 +505,14 @@ def correct_segmentation(fname, fname_seg_out, fname_other_contrast, viewer, par
     flag). Only valid for FSLeyes (default: None).
     :param viewer:
     :param param_fsleyes: parameters for FSLeyes viewer.
+    :param fname_other_label: additional label (e.g., lesion segmentation) to load as a reference overlay
+    (specified by the '-load-other-label' flag). Only valid for FSLeyes (default: None).
     :return:
     """
     # launch ITK-SNAP
     if viewer == 'itksnap':
+        if fname_other_label:
+            print("WARNING: '-load-other-label' is only supported with '-viewer fsleyes'; ignoring it.")
         print("In ITK-SNAP, correct the segmentation, then save it with the same name (overwrite).")
         # Note: command line differs for macOs/Linux and Windows
         if shutil.which('itksnap') is not None:  # Check if command 'itksnap' exists
@@ -530,39 +545,23 @@ def correct_segmentation(fname, fname_seg_out, fname_other_contrast, viewer, par
             # -dr, --displayRange   Set display range (min max) for the specified overlay
             # -cm, --cmap           Set colour map for the specified overlay
             # -a, --alpha           Set alpha (opacity) for the specified overlay
+            cmd = ['fsleyes', '-S']
+            # Open a second orthoview (i.e., open two orthoviews next to each other) using a custom Python script
+            # (-r flag)
+            if param_fsleyes.second_orthoview:
+                cmd += ['-r', create_fsleyes_script()]
+            cmd += [fname, '-dr', param_fsleyes.min_dr, param_fsleyes.max_dr]
             if fname_other_contrast:
-                # Open a second orthoview (i.e., open two orthoviews next to each other) using a custom Python script
-                # (-r flag)
-                if param_fsleyes.second_orthoview:
-                    fname_script = create_fsleyes_script()
-                    subprocess.check_call(['fsleyes',
-                                           '-S',
-                                           '-r', fname_script,
-                                           fname, '-dr', param_fsleyes.min_dr, param_fsleyes.max_dr,
-                                           fname_other_contrast,
-                                           fname_seg_out, '-cm', param_fsleyes.cm, '-a', param_fsleyes.a])
-                # No second orthoview
+                cmd += [fname_other_contrast]
+            # Load the additional label as a reference overlay below the label being corrected, so that the
+            # corrected label stays the top (selected) overlay
+            if fname_other_label:
+                if os.path.isfile(fname_other_label):
+                    cmd += [fname_other_label, '-cm', 'blue', '-a', '50']
                 else:
-                    subprocess.check_call(['fsleyes',
-                                           '-S',
-                                           fname, '-dr', param_fsleyes.min_dr, param_fsleyes.max_dr,
-                                           fname_other_contrast,
-                                           fname_seg_out, '-cm', param_fsleyes.cm, '-a', param_fsleyes.a])
-            # Open a second orthoview without second contrast
-            elif param_fsleyes.second_orthoview:
-                fname_script = create_fsleyes_script()
-                subprocess.check_call(['fsleyes',
-                                       '-S',
-                                       '-r', fname_script,
-                                       fname, '-dr', param_fsleyes.min_dr, param_fsleyes.max_dr,
-                                       fname_seg_out, '-cm', param_fsleyes.cm, '-a', param_fsleyes.a])
-            # No second contrast, no second orthoview
-            else:
-                subprocess.check_call(['fsleyes',
-                                       '-S',
-                                       fname,
-                                       '-dr', param_fsleyes.min_dr, param_fsleyes.max_dr,
-                                       fname_seg_out, '-cm', param_fsleyes.cm, '-a', param_fsleyes.a])
+                    print(f"WARNING: '-load-other-label' file not found, skipping: {fname_other_label}")
+            cmd += [fname_seg_out, '-cm', param_fsleyes.cm, '-a', param_fsleyes.a]
+            subprocess.check_call(cmd)
         else:
             viewer_not_found(viewer)
     # launch 3D Slicer
@@ -1006,6 +1005,12 @@ def main():
                     # Construct absolute path to the input label (segmentation, labeling etc.) file
                     # For example: '/Users/user/dataset/data_processed/sub-001/anat/sub-001_T2w_seg.nii.gz'
                     fname_label = utils.add_suffix(os.path.join(path_label, subject, ses, contrast, filename), suffix_dict[task])
+                    # Construct absolute path to the additional label file (reference overlay)
+                    if args.load_other_label:
+                        fname_other_label = utils.add_suffix(os.path.join(path_label, subject, ses, contrast, filename),
+                                                             args.load_other_label)
+                    else:
+                        fname_other_label = None
                     
                     # Construct absolute path to the output file (i.e., path where manually corrected file will be saved)
                     # For example: '/Users/user/dataset/derivatives/labels/sub-001/anat/sub-001_T2w_seg.nii.gz'
@@ -1057,10 +1062,12 @@ def main():
                             if task in ['FILES_SEG', 'FILES_GMSEG', 'FILES_ROOTLETS', 'FILES_CANALSEG']:
                                 if not args.add_seg_only:
                                     mtime_before = os.path.getmtime(fname_out) if os.path.isfile(fname_out) else None
-                                    correct_segmentation(fname, fname_out, fname_other_contrast, args.viewer, param_fsleyes)
+                                    correct_segmentation(fname, fname_out, fname_other_contrast, args.viewer, param_fsleyes,
+                                                         fname_other_label=fname_other_label)
                             elif task == 'FILES_LESION':
                                 mtime_before = os.path.getmtime(fname_out) if os.path.isfile(fname_out) else None
-                                correct_segmentation(fname, fname_out, fname_other_contrast, args.viewer, param_fsleyes)
+                                correct_segmentation(fname, fname_out, fname_other_contrast, args.viewer, param_fsleyes,
+                                                         fname_other_label=fname_other_label)
                             elif task == 'FILES_LABEL':
                                 mtime_before = os.path.getmtime(fname_out) if os.path.isfile(fname_out) else None
                                 correct_vertebral_labeling(fname, fname_out, args.label_disc_list)
@@ -1069,7 +1076,8 @@ def main():
                                 # 'sct_label_utils -create-viewer'
                                 # Context: https://github.com/spinalcordtoolbox/spinalcordtoolbox/issues/3984
                                 mtime_before = os.path.getmtime(fname_out) if os.path.isfile(fname_out) else None
-                                correct_segmentation(fname, fname_out, fname_other_contrast, 'fsleyes', param_fsleyes)
+                                correct_segmentation(fname, fname_out, fname_other_contrast, 'fsleyes', param_fsleyes,
+                                                     fname_other_label=fname_other_label)
                             elif task == 'FILES_PMJ':
                                 mtime_before = os.path.getmtime(fname_out) if os.path.isfile(fname_out) else None
                                 correct_pmj_label(fname, fname_out)
