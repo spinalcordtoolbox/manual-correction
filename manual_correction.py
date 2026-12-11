@@ -927,7 +927,7 @@ def main():
 
     # Check for missing files before starting the whole process
     if not args.add_seg_only:
-        utils.check_files_exist(dict_yml, path_img, path_label, suffix_dict)
+        utils.check_files_exist(dict_yml, path_img, path_label, suffix_dict, args.suffix_files_in)
 
     # Fetch parameters for FSLeyes
     param_fsleyes = ParamFSLeyes(cm=args.fsleyes_cm, dr=args.fsleyes_dr, a=args.fsleyes_a,
@@ -1008,11 +1008,7 @@ def main():
                     # If -suffix-files-in is provided (e.g., '_RPI_r'), strip it from the end of the image filename
                     # so that the label filename matches (e.g., sub-001_T2w_RPI_r.nii.gz -> sub-001_T2w_seg.nii.gz).
                     # Only a trailing suffix is removed; otherwise the filename is left unchanged.
-                    filename_label = filename
-                    if args.suffix_files_in:
-                        stem, ext = utils.splitext(filename)
-                        if stem.endswith(args.suffix_files_in):
-                            filename_label = stem[:-len(args.suffix_files_in)] + ext
+                    filename_label = utils.remove_trailing_suffix(filename, args.suffix_files_in)
                     fname_label = utils.add_suffix(os.path.join(path_label, subject, ses, contrast, filename_label), suffix_dict[task])
                     
                     # Construct absolute path to the output file (i.e., path where manually corrected file will be saved)
