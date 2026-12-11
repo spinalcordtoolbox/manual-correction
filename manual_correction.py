@@ -927,7 +927,7 @@ def main():
 
     # Check for missing files before starting the whole process
     if not args.add_seg_only:
-        utils.check_files_exist(dict_yml, path_img, path_label, suffix_dict)
+        utils.check_files_exist(dict_yml, path_img, path_label, suffix_dict, args.suffix_files_in)
 
     # Fetch parameters for FSLeyes
     param_fsleyes = ParamFSLeyes(cm=args.fsleyes_cm, dr=args.fsleyes_dr, a=args.fsleyes_a,
@@ -1005,12 +1005,16 @@ def main():
                         fname_other_contrast = None
                     # Construct absolute path to the input label (segmentation, labeling etc.) file
                     # For example: '/Users/user/dataset/data_processed/sub-001/anat/sub-001_T2w_seg.nii.gz'
-                    fname_label = utils.add_suffix(os.path.join(path_label, subject, ses, contrast, filename), suffix_dict[task])
+                    # If -suffix-files-in is provided (e.g., '_RPI_r'), strip it from the end of the image filename
+                    # so that the label filename matches (e.g., sub-001_T2w_RPI_r.nii.gz -> sub-001_T2w_seg.nii.gz).
+                    # Only a trailing suffix is removed; otherwise the filename is left unchanged.
+                    filename_label = utils.remove_trailing_suffix(filename, args.suffix_files_in)
+                    fname_label = utils.add_suffix(os.path.join(path_label, subject, ses, contrast, filename_label), suffix_dict[task])
                     
                     # Construct absolute path to the output file (i.e., path where manually corrected file will be saved)
                     # For example: '/Users/user/dataset/derivatives/labels/sub-001/anat/sub-001_T2w_seg.nii.gz'
                     # The information regarding the modified data will be stored within the sidecar .json file
-                    fname_out = utils.add_suffix(os.path.join(path_out, subject, ses, contrast, filename), suffix_dict[task])
+                    fname_out = utils.add_suffix(os.path.join(path_out, subject, ses, contrast, filename_label), suffix_dict[task])
 
                     # Change orientation of the input image (if different from the original orientation)
                     if args.change_orient:
