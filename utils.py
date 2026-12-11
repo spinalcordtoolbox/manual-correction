@@ -159,6 +159,25 @@ def remove_suffix(fname, suffix):
     return os.path.join(stem.replace(suffix, '') + ext)
 
 
+def remove_trailing_suffix(fname, suffix):
+    """
+    Remove suffix only if it is at the end of the file name (before the extension).
+    Used to match processed input images (e.g., sub-001_T2w_RPI_r.nii.gz, with '-suffix-files-in _RPI_r')
+    to their labels (e.g., sub-001_T2w_seg.nii.gz). If suffix is empty or not at the end, fname is returned unchanged.
+
+    Examples:
+
+    - remove_trailing_suffix(sub-001_T2w_RPI_r.nii.gz, _RPI_r) -> sub-001_T2w.nii.gz
+    - remove_trailing_suffix(sub-001_dwi_moco_dwi_mean.nii.gz, _dwi) -> sub-001_dwi_moco_dwi_mean.nii.gz
+    """
+    if not suffix:
+        return fname
+    stem, ext = splitext(fname)
+    if stem.endswith(suffix):
+        return stem[:-len(suffix)] + ext
+    return fname
+
+
 def fetch_yaml_config(config_file):
     """
     Fetch configuration from YAML file
@@ -230,7 +249,7 @@ def get_full_path(path):
     return os.path.abspath(os.path.expanduser(path))
 
 
-def check_files_exist(dict_yml, path_img, path_label, suffix_dict):
+def check_files_exist(dict_yml, path_img, path_label, suffix_dict, suffix_files_in=''):
     """
     Check if the files listed in the input config yml file
     The function checks for the images and their corresponding labels
@@ -238,6 +257,7 @@ def check_files_exist(dict_yml, path_img, path_label, suffix_dict):
     :param path_img: full path to the folder with images
     :param path_label: full path to the folder with labels
     :param suffix_dict: dictionary with label file suffixes
+    :param suffix_files_in: suffix of the input images to strip when constructing label names (e.g., '_RPI_r')
     :return:
     """
     missing_files = []
@@ -258,7 +278,8 @@ def check_files_exist(dict_yml, path_img, path_label, suffix_dict):
                         missing_files.append(fname)
                     # Construct absolute path to the input label (segmentation, labeling etc.) file
                     # For example: '/Users/user/dataset/data_processed/sub-001/anat/sub-001_T2w_seg.nii.gz'
-                    fname_label = add_suffix(os.path.join(path_label, subject, ses, contrast, filename), suffix_dict[task])
+                    filename_label = remove_trailing_suffix(filename, suffix_files_in)
+                    fname_label = add_suffix(os.path.join(path_label, subject, ses, contrast, filename_label), suffix_dict[task])
                     if not os.path.exists(fname_label):
                         missing_files_labels.append(fname_label)
                         missing_suffixes.add(suffix_dict[task])
