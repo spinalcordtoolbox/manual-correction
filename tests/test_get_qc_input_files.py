@@ -335,3 +335,20 @@ def test_cli_rank_out_of_range(tmp_path):
     result = run_cli("--rank", "10", str(report_path))
     assert result.returncode == 2
     assert "invalid choice" in result.stderr
+
+
+def test_cli_label_warns_when_entries_lack_s_arg(tmp_path):
+    """--label warns on stderr when matching entries have no -s label (issue #134)."""
+    report_path = write_report(tmp_path)
+    result = run_cli("--qc", "fail", "--label", str(report_path))
+    assert result.returncode == 0, result.stderr
+    assert "Total files with QC 'fail'" in result.stdout
+    assert "WARNING: 1 matching entries skipped" in result.stderr
+
+
+def test_cli_label_no_warning_when_all_entries_have_s_arg(tmp_path):
+    """--label does not warn when every matching entry has a -s label."""
+    report_path = write_report(tmp_path)
+    result = run_cli("--qc", "pass", "--label", str(report_path))
+    assert result.returncode == 0, result.stderr
+    assert "WARNING" not in result.stderr
