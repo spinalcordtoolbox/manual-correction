@@ -36,6 +36,7 @@ $ python ~/code/manual-correction/get_qc_input_files.py --qc pass --label qc_rep
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -176,6 +177,33 @@ def filter_label_files(
     return results
 
 
+def find_entries_without_label(
+    report: Dict[str, Any],
+    emoji: Optional[str],
+    rank: Optional[int],
+) -> List[Dict[str, Any]]:
+    """Return entries matching the filters whose cmdline has no ``-s`` label.
+
+    These entries are silently dropped by :func:`filter_label_files`, e.g. QC
+    reports produced by commands that do not QC a label file (such as
+    ``qc_axial_fov_on_sagittal -ax ... -sag ...``).
+
+    Args:
+        report: Parsed QC report dictionary.
+        emoji: QC emoji to filter by (e.g. "✅", "⚠️", "❌"), or None.
+        rank: Rank integer (0-9) to filter by, or None.
+
+    Returns:
+        List of matching entries without a ``-s`` label argument.
+    """
+    return [
+        item
+        for item in report.get("datasets", [])
+        if entry_matches(item, emoji, rank)
+        and extract_label_file(item.get("cmdline", "")) is None
+    ]
+
+
 def parse_args() -> argparse.Namespace:
     """Parse command-line arguments.
 
@@ -245,6 +273,21 @@ def main() -> None:
 
     for f in sorted(files):
         print(f)
+
+    # Warn about entries dropped by --label because their cmdline has no `-s`
+    # label argument; otherwise the result silently shows 0 files.
+    if args.label:
+        skipped = find_entries_without_label(report, emoji, args.rank)
+        if skipped:
+            commands = sorted({item.get("command") or "?" for item in skipped})
+            print(
+                f"WARNING: {len(skipped)} matching entries skipped because their "
+                f"cmdline has no '-s <label>.nii.gz' argument (command: "
+                f"{', '.join(commands)}). '--label' only applies to QC entries "
+                f"of a label/segmentation; run without '--label' to list the "
+                f"input files instead.",
+                file=sys.stderr,
+            )
 
     # Print total count, describing the active filters.
     filters = []
